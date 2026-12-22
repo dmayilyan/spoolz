@@ -11,11 +11,13 @@
                 <li role="presentation"><a href="#dark_plastic" title="Show Dark Plastic Spools"><img width="32" height="32" src="{{ "icons/spool-type-dark_plastic.svg" | absURL }}" role="presentation"> <span class="hidden-xs">Dark Plastic</span></a></li>
                 <li role="presentation"><a href="#light_plastic" title="Show Light/Clear Plastic Spools"><img width="32" height="32" src="{{ "icons/spool-type-light_plastic.svg" | absURL }}" role="presentation"> <span class="hidden-xs">Light/Clear Plastic</span></a></li>
               </ul>
+              <input type="search" id="spool-search" class="form-control" aria-label="Search spools" placeholder="Search spools…" autocomplete="off">
             </div>
           </div>
         </div>
       </div>
     </div>
+    <p id="spool-search-empty" hidden>No spools match.</p>
     <div class="grid">
         <div class="row">
           {{ range .Data.Pages }}

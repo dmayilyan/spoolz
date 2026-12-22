@@ -88,61 +88,105 @@ function utils() {
     });
 }
 /* =========================================
- *  spool type filter
+ *  spool type filter + title search
  *  =======================================*/
+function editDistanceAtMost1(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) { i++; j++; continue; }
+        if (++edits > 1) return false;
+        if (a.length > b.length) i++;
+        else if (a.length < b.length) j++;
+        else { i++; j++; }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+function words(s) {
+    return s.toLowerCase().split(/[^a-z0-9+]+/).filter(Boolean);
+}
+
+function isAnchoredSubsequence(t, w) {
+    if (t[0] !== w[0]) return false;
+    var j = 0;
+    for (var i = 0; i < w.length && j < t.length; i++) {
+        if (w[i] === t[j]) j++;
+    }
+    return j === t.length;
+}
+
+// Every query token must match a word: as its prefix, as letters in order from its first letter (kng -> kingroon),
+// or (4+ letters/digits, so pla+ never typo-matches pla) within one typo of the word or its same-length prefix.
+function fuzzyMatch(query, text) {
+    var textWords = words(text);
+    return words(query).every(function (t) {
+        return textWords.some(function (w) {
+            return w.startsWith(t) || isAnchoredSubsequence(t, w) || (t.replace(/\+/g, "").length >= 4 &&
+                (editDistanceAtMost1(t, w) || editDistanceAtMost1(t, w.slice(0, t.length))));
+        });
+    });
+}
+
 function spoolTypeFilter() {
     var $container = $('#spool-type-filter-container');
     if ($container.length === 0) {
         return;
     }
-    var currentFilter = '';
+    var $options = $container.find('a');
+    var $search = $('#spool-search');
+    // shortcut: linear scan of DOM cards, fine to a few hundred spools; upgrade to a prebuilt index (Hugo JSON output + Fuse.js) if the list grows past that
+    var cards = $('[data-spool-type]').map(function () {
+        return { $el: $(this), type: $(this).data('spool-type') || '', title: $(this).find('h4').text() };
+    }).get();
+    var currentType = '', currentQuery = '';
 
-    function setActiveFilter(filterValue, updateUrl = false) {
-        if (filterValue === currentFilter) {
+    function applyFilters(type, query, historyMode) {
+        if (type === currentType && query === currentQuery) {
             return;
         }
+        currentType = type;
+        currentQuery = query;
 
-        var url = new URL(window.location);
         $options.closest('li').removeClass('active');
-        $options.filter(`[href="#${filterValue}"]`).parent().addClass('active');
-
-        if (filterValue) {
-            $('[data-spool-type]').hide().removeClass('masonry-item');
-            $(`[data-spool-type="${filterValue}"]`).show().addClass('masonry-item');
-            url.searchParams.set('spool_type', filterValue);
-        } else {
-            $('[data-spool-type]').show().addClass('masonry-item');
-            url.searchParams.delete('spool_type');
+        $options.filter(`[href="#${type}"]`).parent().addClass('active');
+        if ($search.val() !== query) {
+            $search.val(query);
         }
 
+        var visible = 0;
+        cards.forEach(function (c) {
+            var show = (!type || c.type === type) && (!query.trim() || fuzzyMatch(query, c.title));
+            c.$el.toggle(show).toggleClass('masonry-item', show);
+            if (show) visible++;
+        });
+        $('#spool-search-empty').prop('hidden', visible > 0);
         $('.grid').masonry('reloadItems').masonry('layout');
-        if (updateUrl) {
-            window.history.pushState({}, '', url);
+
+        if (historyMode) {
+            var url = new URL(window.location);
+            type ? url.searchParams.set('spool_type', type) : url.searchParams.delete('spool_type');
+            query ? url.searchParams.set('q', query) : url.searchParams.delete('q');
+            window.history[historyMode]({}, '', url);
         }
-
-        currentFilter = filterValue;
     }
 
-    function updateFilterFromUrl() {
+    function updateFromUrl() {
         var url = new URL(window.location);
-        setActiveFilter(url.searchParams.get('spool_type') || '');
+        applyFilters(url.searchParams.get('spool_type') || '', url.searchParams.get('q') || '');
     }
 
-    // Update filter on options click
-    var $options = $container.find('a');
     $options.click(function (e) {
         e.preventDefault();
-        var selectedType = $(this).attr('href').replace('#', '');
-        setActiveFilter(selectedType, true);
+        applyFilters($(this).attr('href').replace('#', ''), currentQuery, 'pushState');
+    });
+    // replaceState so each keystroke doesn't add a history entry
+    $search.on('input', function () {
+        applyFilters(currentType, this.value, 'replaceState');
     });
 
-    // Update filter on page load
-    updateFilterFromUrl();
-
-    // Update filter on history change
-    window.addEventListener('popstate', function () {
-        updateFilterFromUrl();
-    });
+    updateFromUrl();
+    window.addEventListener('popstate', updateFromUrl);
 }
 /* product detail gallery */
 function productDetailGallery(confDetailSwitch) {
